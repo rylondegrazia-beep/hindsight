@@ -1,0 +1,5 @@
+id,name,short_name,category,price,commission_rate,units_sold_7d,trend,features,image_desc,product_url
+example-tracksuit,EXAMPLE Women's velour track suit set,velour track set,tracksuit,39.99,15%,4200,up,Soft stretchy velour|Zip hoodie and matching flare pants|Comes in 6 colors,a brown velour zip hoodie and matching flare pants set,
+example-lamp,EXAMPLE Sunset projection lamp,sunset lamp,room decor,19.99,20%,2600,flat,Turns any wall golden hour|USB powered|Rotates 180 degrees,a small black sunset projection lamp casting an orange glow,
+example-curler,EXAMPLE Heatless curling rod set,heatless curler,hair tool,12.99,25%,5100,up,Curls overnight with no heat|Soft satin cover|Works on wet or dry hair,a satin heatless curling rod with two scrunchies,
+example-blender,EXAMPLE Portable mini blender,mini blender,kitchen gadget,29.99,12%,900,down,Charges with USB-C|Blends ice and frozen fruit|Fits in a cup holder,a pastel portable personal blender bottle,

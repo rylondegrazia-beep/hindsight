@@ -1,0 +1,11 @@
+{
+  "account_handle": "@YOUR_TIKTOK_HANDLE",
+  "region": "US",
+  "drafts_per_day": 3,
+  "cooldown_days": 7,
+  "max_feature_slides": 3,
+  "caption_cta": "Tap the cart to see it.",
+  "base_hashtags": ["#tiktokshop", "#tiktokmademebuyit", "#founditontiktok"],
+  "disclosure": "#affiliate",
+  "font": ""
+}
