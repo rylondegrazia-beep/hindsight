@@ -25,7 +25,7 @@ class EngineTest(unittest.TestCase):
 
     def test_rank_orders_by_market_commission(self):
         ranked = engine.rank(engine.load_products(EXAMPLE))
-        self.assertEqual(ranked[0].id, "example-tracksuit")
+        self.assertEqual(ranked[0].id, "example-tracksuit")  # top score in the example CSV
         self.assertEqual([p.score for p in ranked], sorted((p.score for p in ranked), reverse=True))
         self.assertAlmostEqual(ranked[0].commission_rate, 0.15)
 
@@ -57,9 +57,24 @@ class EngineTest(unittest.TestCase):
         self.run_engine("mark-posted", str(first))
         self.run_engine("run", "--count", "1", "--date", "2026-12-02")
         second = next((self.tmp / "drafts" / "2026-12-02").iterdir())
-        a = json.loads((first / "plan.json").read_text())["product_id"]
-        b = json.loads((second / "plan.json").read_text())["product_id"]
+        a = json.loads((first / "plan.json").read_text())["product_ids"]
+        b = json.loads((second / "plan.json").read_text())["product_ids"]
         self.assertNotEqual(a, b)
+
+    def test_roundup_numbers_items_and_cools_them_down(self):
+        self.run_engine("run", "--roundup", "--count", "4", "--date", "2026-12-01")
+        d = next((self.tmp / "drafts" / "2026-12-01").iterdir())
+        plan = json.loads((d / "plan.json").read_text())
+        items = [s for s in plan["slides"] if s["kind"] == "item"]
+        self.assertEqual([s["text"][:2] for s in items], ["1.", "2.", "3.", "4."])
+        self.assertEqual(len(plan["product_ids"]), 4)
+        self.assertEqual(len(list(d.glob("*.png"))), 6)  # hook + 4 items + cta
+        self.assertIn("2026-12-01", plan["caption"])
+        self.run_engine("mark-posted", str(d))
+        self.run_engine("run", "--count", "1", "--date", "2026-12-02")
+        nxt = next((self.tmp / "drafts" / "2026-12-02").iterdir())
+        self.assertNotIn(json.loads((nxt / "plan.json").read_text())["product_ids"][0],
+                         plan["product_ids"])
 
     def test_video_has_audio_and_right_length(self):
         if not engine.shutil.which("ffmpeg"):

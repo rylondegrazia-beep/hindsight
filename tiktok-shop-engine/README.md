@@ -1,5 +1,9 @@
 # TikTok Shop carousel engine
 
+Set up for **@quilcoin** (fashion affiliate account since 2026-11-30) in
+`config.json`. Its first post was a numbered "Which number are you getting?"
+winter-outfit carousel, and `run --roundup` makes that format automatically.
+
 This is the "engine" approach from the TikTok we analyzed: Claude writes the
 scripts once, then the scripts make the posts. A daily run uses no AI usage.
 
@@ -24,7 +28,8 @@ AI is only needed for two things the script can't do:
 pip install pillow                      # once; ffmpeg is only needed for --video
 cp products.example.csv products.csv    # once, then replace the EXAMPLE rows
 python engine.py rank                   # see which products score highest
-python engine.py run                    # today's drafts (drafts_per_day in config.json)
+python engine.py run --roundup          # one numbered "which number?" carousel (roundup_size items)
+python engine.py run                    # single-product drafts (drafts_per_day in config.json)
 python engine.py run --video            # also make slideshow.mp4 with SFX
 python engine.py mark-posted drafts/2026-12-01/01-velour-track-set
 python -m unittest test_engine.py       # tests
@@ -34,6 +39,16 @@ Each draft folder has the slides (`01.png`...), `caption.txt`, `prompts.txt`,
 `plan.json` and a `READY.md` checklist. **Nothing posts automatically.** A
 person posts each draft in the TikTok app, because that's where the product
 link gets added.
+
+## Link modes (`link_mode` in config.json)
+
+- `search` (current): the account can't add product links yet. TikTok Shop
+  has a minimum follower count for affiliate links; check Creator Center for
+  the current number. Captions name each product so viewers can search for it,
+  and the CTA slide says "Search the name on TikTok Shop". These posts build
+  the audience.
+- `cart`: switch once product links unlock. The CTA changes to "Tap the orange
+  cart", and READY.md asks for the product link to be added.
 
 ## products.csv columns
 
@@ -63,11 +78,13 @@ It tells you where buyers already are.
 - Products marked posted cool down for `cooldown_days` (7) before they're
   drafted again. Hooks rotate across runs.
 - READY.md reminds the poster to match photos to the real product, use TikTok's
-  AI-generated label for AI photos, keep the `#affiliate` disclosure, and
-  re-check the price.
+  AI-generated label for AI photos, and re-check prices and sold counts. Set
+  `disclosure` (e.g. `#affiliate`) when you switch to `cart` mode and start
+  earning commission.
 
 ## Config (`config.json`)
 
-`account_handle`, `drafts_per_day`, `cooldown_days`, `max_feature_slides`,
-`caption_cta`, `base_hashtags`, `disclosure`, and `font` (blank picks Arial
+`account_handle`, `link_mode`, `drafts_per_day`, `roundup_size`,
+`roundup_category`, `scenes` (photo setups for image prompts), `ai_photo_note`,
+`cooldown_days`, `max_feature_slides`, `caption_cta`, `base_hashtags`, `disclosure`, and `font` (blank picks Arial
 Bold on Windows or DejaVu Sans Bold on Linux).

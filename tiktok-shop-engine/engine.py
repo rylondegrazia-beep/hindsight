@@ -14,6 +14,7 @@ Usage:
     python engine.py rank                 # score and rank products.csv
     python engine.py run                  # make today's drafts (rank+plan+render)
     python engine.py run --video          # also make an MP4 slideshow with SFX
+    python engine.py run --roundup        # one numbered "which number?" carousel
     python engine.py run --count 3 --date 2026-12-01
     python engine.py mark-posted DRAFT_DIR  # record a draft as posted
 """
@@ -54,7 +55,7 @@ HOOKS = [
     "{units}+ people bought this {short_name} last week",
 ]
 
-SCENES = [
+SCENES = [  # override with "scenes" in config.json
     "worn or used by a real person in a bright bedroom, mirror selfie angle",
     "flat lay on a neutral bedsheet, top-down, soft morning light",
     "close-up detail shot showing texture and quality",
@@ -62,10 +63,26 @@ SCENES = [
     "on a clean desk or shelf next to everyday items for scale",
 ]
 
-CTAS = [
-    "Tap the orange cart to get yours",
-    "Link is in the product tab",
-    "Grab it before it sells out again",
+# link_mode "search": the account can't add product links yet, so viewers
+# search the name. "cart": product links are on, viewers tap the cart.
+CTAS = {
+    "cart": [
+        "Tap the orange cart to get yours",
+        "Link is in the product tab",
+        "Grab it before it sells out again",
+    ],
+    "search": [
+        "Search the name on TikTok Shop",
+        "Follow for a new find every day",
+        "Save this for your next order",
+    ],
+}
+
+ROUNDUP_HOOKS = [
+    "{n} {category} TikTok Shop can't keep in stock",
+    "Which number are you getting?",
+    "The {n} best-selling {category} this week",
+    "Rank these {n} {category} from 1 to {n}",
 ]
 
 
@@ -201,9 +218,58 @@ def image_prompt(p: Product, scene: str) -> str:
     )
 
 
+def ctas(cfg: dict) -> list[str]:
+    return CTAS.get(cfg.get("link_mode", "cart"), CTAS["cart"])
+
+
+def finish_caption(first: str, tags: list[str], cfg: dict) -> str:
+    tags = list(dict.fromkeys(t for t in list(cfg.get("base_hashtags", [])) + tags if len(t) > 1))
+    return " ".join(x for x in [
+        first, cfg.get("ai_photo_note", ""), cfg.get("caption_cta", ""),
+        " ".join(tags), cfg.get("disclosure", "").strip(),
+    ] if x).strip()
+
+
+def make_roundup(products: list[Product], cfg: dict, index: int, data_date: str) -> Plan:
+    """One carousel, several products, numbered: the "which number?" format."""
+    category = cfg.get("roundup_category") or products[0].category
+    facts = {"n": len(products), "category": category}
+    hook = ROUNDUP_HOOKS[index % len(ROUNDUP_HOOKS)].format(**facts)
+    scenes = cfg.get("scenes") or SCENES
+    lead = Product(id="roundup", name=hook, short_name=category, category=category,
+                   price=None, commission_rate=None, units_sold_7d=None, trend="",
+                   features=[], image_desc=f"{len(products)} {category} styled together",
+                   product_url="")
+    plan = Plan(product=lead, hook=hook)
+    plan.slides.append({"kind": "hook", "text": hook, "subtext": "Which number are you getting?"
+                        if "number" not in hook else "",
+                        "prompt": image_prompt(lead, scenes[0])})
+    for n, p in enumerate(products, start=1):
+        bits = []
+        if p.price is not None:
+            bits.append(f"${fmt_price(p.price)}")
+        if p.units_sold_7d:
+            bits.append(f"{p.units_sold_7d:,} sold this week")
+        plan.slides.append({
+            "kind": "item", "product_id": p.id,
+            "text": f"{n}. {p.short_name[:1].upper()}{p.short_name[1:]}",
+            "subtext": "  |  ".join(bits),
+            "prompt": image_prompt(p, scenes[(index + n) % len(scenes)]),
+        })
+    plan.slides.append({"kind": "cta", "text": ctas(cfg)[index % len(ctas(cfg))],
+                        "prompt": image_prompt(lead, scenes[-1])})
+    source = f"Sold counts and prices from TikTok Shop, {data_date}."
+    names = " / ".join(f"{n}. {p.name}" for n, p in enumerate(products, start=1))
+    plan.caption = finish_caption(
+        f"Which number are you getting? {source} {names}.",
+        ["#" + re.sub(r"[^a-z0-9]", "", category.lower())], cfg)
+    return plan
+
+
 def make_plan(p: Product, hook: str, cfg: dict, index: int) -> Plan:
     plan = Plan(product=p, hook=hook)
-    scenes = SCENES[index % len(SCENES):] + SCENES[:index % len(SCENES)]
+    base = cfg.get("scenes") or SCENES
+    scenes = base[index % len(base):] + base[:index % len(base)]
     plan.slides.append({"kind": "hook", "text": hook, "prompt": image_prompt(p, scenes[0])})
     for i, feat in enumerate(p.features[: cfg.get("max_feature_slides", 3)]):
         plan.slides.append({
@@ -217,18 +283,13 @@ def make_plan(p: Product, hook: str, cfg: dict, index: int) -> Plan:
             "prompt": image_prompt(p, scenes[-1]),
         })
     plan.slides.append({
-        "kind": "cta", "text": CTAS[index % len(CTAS)],
+        "kind": "cta", "text": ctas(cfg)[index % len(ctas(cfg))],
         "prompt": image_prompt(p, scenes[0]),
     })
 
-    tags = list(cfg.get("base_hashtags", []))
-    tags.append("#" + re.sub(r"[^a-z0-9]", "", p.category))
-    tags = list(dict.fromkeys(t for t in tags if len(t) > 1))
     first_feature = f" {p.features[0]}." if p.features else ""
-    disclosure = cfg.get("disclosure", "").strip()
-    plan.caption = " ".join(x for x in [
-        f"{hook}.{first_feature}", cfg.get("caption_cta", ""), " ".join(tags), disclosure,
-    ] if x).strip()
+    plan.caption = finish_caption(
+        f"{hook}.{first_feature}", ["#" + re.sub(r"[^a-z0-9]", "", p.category)], cfg)
     return plan
 
 
@@ -339,7 +400,10 @@ def render_plan(plan: Plan, out_dir: Path, images_dir: Path, cfg: dict, index: i
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = []
     for n, slide in enumerate(plan.slides, start=1):
-        img = find_image(images_dir, plan.product.id, n)
+        if slide.get("product_id"):  # roundup item: that product's first photo
+            img = find_image(images_dir, slide["product_id"], 1)
+        else:
+            img = find_image(images_dir, plan.product.id, n)
         im = render_slide(slide, background(img, index), cfg, placeholder=img is None)
         path = out_dir / f"{n:02d}.png"
         im.save(path, optimize=True)
@@ -350,8 +414,11 @@ def render_plan(plan: Plan, out_dir: Path, images_dir: Path, cfg: dict, index: i
 # --------------------------------------------------------------- video ----
 
 def find_sfx(sfx_dir: Path, keyword: str) -> Path | None:
-    hits = sorted(sfx_dir.glob(f"*{keyword}*.mp3"))
-    return hits[0] if hits else None
+    for folder in (sfx_dir, sfx_dir / "sfx"):
+        hits = sorted(folder.glob(f"*{keyword}*.mp3"))
+        if hits:
+            return hits[0]
+    return None
 
 
 def render_video(plan: Plan, slides: list[Path], out: Path, sfx_dir: Path,
@@ -407,9 +474,7 @@ def render_video(plan: Plan, slides: list[Path], out: Path, sfx_dir: Path,
 READY_TEMPLATE = """\
 # {title}
 
-Product: {name}
-Product link: {url}
-Score: {score} (whole market's commission pool last week: units sold x commission per sale x trend; not your earnings)
+{products}
 Status: DRAFT, not posted. Post only after Rylon's OK.
 
 ## Caption (copy this)
@@ -421,27 +486,38 @@ Status: DRAFT, not posted. Post only after Rylon's OK.
       use the seller's own product photos as the reference image)
 - [ ] Every photo matches the real product: color, shape, logo, size
 - [ ] Every slide claim is in the product listing (no made-up features)
-- [ ] Price still matches the cart
+- [ ] Prices and sold counts still match TikTok Shop
 - [ ] AI-made photos: turn on TikTok's "AI-generated content" label
-- [ ] Add the product link in the TikTok app (Add link > Products)
+- [ ] {link_step}
 - [ ] After posting: python engine.py mark-posted "{draft_dir}"
 """
 
+LINK_STEPS = {
+    "cart": "Add each product link in the TikTok app (Add link > Products)",
+    "search": "No product links yet (account not eligible): the caption names "
+              "each product so viewers can search it",
+}
 
-def write_draft(plan: Plan, out_dir: Path, slides: list[Path], video: Path | None) -> None:
-    p = plan.product
+
+def write_draft(plan: Plan, out_dir: Path, slides: list[Path], video: Path | None,
+                cfg: dict, items: list[Product]) -> None:
     (out_dir / "caption.txt").write_text(plan.caption + "\n", encoding="utf-8")
     prompts = [f"Slide {i:02d} ({s['kind']}): \"{s['text']}\"\n{textwrap.fill(s['prompt'], 88)}\n"
                for i, s in enumerate(plan.slides, start=1)]
     (out_dir / "prompts.txt").write_text("\n".join(prompts), encoding="utf-8")
     (out_dir / "plan.json").write_text(json.dumps({
-        "product_id": p.id, "product": p.name, "hook": plan.hook, "score": p.score,
-        "caption": plan.caption, "slides": plan.slides,
+        "product_ids": [p.id for p in items], "products": [p.name for p in items],
+        "hook": plan.hook, "caption": plan.caption, "slides": plan.slides,
         "files": [s.name for s in slides] + ([video.name] if video else []),
     }, indent=2), encoding="utf-8")
+    listing = "\n".join(
+        f"- {p.name} | {p.product_url or 'link: find on TikTok Shop'} | score {p.score}"
+        for p in items)
+    products = ("Products (score = whole market's commission pool last week: units sold x "
+                "commission per sale x trend; not your earnings):\n" + listing)
     (out_dir / "READY.md").write_text(READY_TEMPLATE.format(
-        title=plan.hook, name=p.name, url=p.product_url or "(add from TikTok Shop)",
-        score=p.score, caption=plan.caption, draft_dir=out_dir,
+        title=plan.hook, products=products, caption=plan.caption, draft_dir=out_dir,
+        link_step=LINK_STEPS.get(cfg.get("link_mode", "cart"), LINK_STEPS["cart"]),
     ), encoding="utf-8")
 
 
@@ -459,32 +535,46 @@ def cmd_rank(args, cfg) -> None:
               f"{(p.units_sold_7d or 0):>6}  {p.trend or '-':<5}  {p.name}")
 
 
+def build(plan: Plan, items: list[Product], out_dir: Path, args, cfg, index: int) -> Path:
+    slides = render_plan(plan, out_dir, Path(args.images), cfg, index=index)
+    video = None
+    if args.video:
+        video = render_video(plan, slides, out_dir / "slideshow.mp4", Path(args.sfx))
+    write_draft(plan, out_dir, slides, video, cfg, items)
+    print(f"draft: {out_dir}  ({len(slides)} slides{', video' if video else ''})")
+    return out_dir
+
+
 def cmd_run(args, cfg) -> list[Path]:
     today = dt.date.fromisoformat(args.date) if args.date else dt.date.today()
     state_path = Path(args.state)
     state = load_state(state_path)
     ranked = rank(load_products(Path(args.products)))
     skip = recently_used(state, today, cfg.get("cooldown_days", 7))
-    picks = [p for p in ranked if p.id not in skip and p.score > 0]
-    picks = picks[: args.count or cfg.get("drafts_per_day", 3)]
+    fresh = [p for p in ranked if p.id not in skip and p.score > 0]
+    root = Path(args.out) / today.isoformat()
+    made = []
+
+    if args.roundup:
+        items = fresh[: args.count or cfg.get("roundup_size", 6)]
+        if len(items) < 3:
+            print("Need at least 3 fresh products for a roundup: add rows or wait out the cooldown.")
+            return []
+        plan = make_roundup(items, cfg, index=len(state["posts"]),
+                            data_date=args.data_date or today.isoformat())
+        out_dir = root / f"roundup-{slugify(plan.product.category)}"
+        made.append(build(plan, items, out_dir, args, cfg, index=len(state["posts"])))
+        return made
+
+    picks = fresh[: args.count or cfg.get("drafts_per_day", 3)]
     if not picks:
         print("No products to draft: add rows to the CSV or wait out the cooldown.")
         return []
-
-    root = Path(args.out) / today.isoformat()
-    made = []
     cursor = state.get("hook_cursor", 0)
     for i, p in enumerate(picks):
         hook, cursor = pick_hook(p, cursor)
         plan = make_plan(p, hook, cfg, index=len(state["posts"]) + i)
-        out_dir = root / f"{i + 1:02d}-{slugify(p.short_name)}"
-        slides = render_plan(plan, out_dir, Path(args.images), cfg, index=i)
-        video = None
-        if args.video:
-            video = render_video(plan, slides, out_dir / "slideshow.mp4", Path(args.sfx))
-        write_draft(plan, out_dir, slides, video)
-        made.append(out_dir)
-        print(f"draft: {out_dir}  ({len(slides)} slides{', video' if video else ''})")
+        made.append(build(plan, [p], root / f"{i + 1:02d}-{slugify(p.short_name)}", args, cfg, i))
     state["hook_cursor"] = cursor
     save_state(state_path, state)
     return made
@@ -495,12 +585,14 @@ def cmd_mark_posted(args, cfg) -> None:
     plan = json.loads((draft / "plan.json").read_text(encoding="utf-8"))
     state_path = Path(args.state)
     state = load_state(state_path)
-    state["posts"].append({
-        "date": dt.date.today().isoformat(), "product_id": plan["product_id"],
-        "hook": plan["hook"], "draft": str(draft),
-    })
+    for pid in plan["product_ids"]:
+        state["posts"].append({
+            "date": dt.date.today().isoformat(), "product_id": pid,
+            "hook": plan["hook"], "draft": str(draft),
+        })
     save_state(state_path, state)
-    print(f"marked posted: {plan['product']} (cooldown {cfg.get('cooldown_days', 7)} days)")
+    print(f"marked posted: {', '.join(plan['products'])} "
+          f"(cooldown {cfg.get('cooldown_days', 7)} days)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -517,6 +609,9 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--count", type=int)
     run.add_argument("--date")
     run.add_argument("--video", action="store_true")
+    run.add_argument("--roundup", action="store_true",
+                     help="one numbered 'which number are you getting?' carousel")
+    run.add_argument("--data-date", help="date the sold counts were pulled (default: run date)")
     mp = sub.add_parser("mark-posted")
     mp.add_argument("draft")
     args = ap.parse_args(argv)
