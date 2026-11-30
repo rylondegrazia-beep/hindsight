@@ -78,12 +78,13 @@ CTAS = {
     ],
 }
 
+# Only claims the data supports: "best-selling" needs real sold counts in the CSV.
 ROUNDUP_HOOKS = [
-    "{n} {category} TikTok Shop can't keep in stock",
+    "{n} {category} blowing up on TikTok right now",
     "Which number are you getting?",
-    "The {n} best-selling {category} this week",
     "Rank these {n} {category} from 1 to {n}",
 ]
+ROUNDUP_HOOKS_WITH_SALES = ROUNDUP_HOOKS + ["The {n} best-selling {category} this week"]
 
 
 # ---------------------------------------------------------------- data ----
@@ -234,7 +235,9 @@ def make_roundup(products: list[Product], cfg: dict, index: int, data_date: str)
     """One carousel, several products, numbered: the "which number?" format."""
     category = cfg.get("roundup_category") or products[0].category
     facts = {"n": len(products), "category": category}
-    hook = ROUNDUP_HOOKS[index % len(ROUNDUP_HOOKS)].format(**facts)
+    has_data = any(p.price is not None or p.units_sold_7d for p in products)
+    hooks = ROUNDUP_HOOKS_WITH_SALES if any(p.units_sold_7d for p in products) else ROUNDUP_HOOKS
+    hook = hooks[index % len(hooks)].format(**facts)
     scenes = cfg.get("scenes") or SCENES
     lead = Product(id="roundup", name=hook, short_name=category, category=category,
                    price=None, commission_rate=None, units_sold_7d=None, trend="",
@@ -258,10 +261,10 @@ def make_roundup(products: list[Product], cfg: dict, index: int, data_date: str)
         })
     plan.slides.append({"kind": "cta", "text": ctas(cfg)[index % len(ctas(cfg))],
                         "prompt": image_prompt(lead, scenes[-1])})
-    source = f"Sold counts and prices from TikTok Shop, {data_date}."
+    source = f"Sold counts and prices from TikTok Shop, {data_date}." if has_data else ""
     names = " / ".join(f"{n}. {p.name}" for n, p in enumerate(products, start=1))
     plan.caption = finish_caption(
-        f"Which number are you getting? {source} {names}.",
+        " ".join(x for x in ["Which number are you getting?", source, names + "."] if x),
         ["#" + re.sub(r"[^a-z0-9]", "", category.lower())], cfg)
     return plan
 
@@ -430,7 +433,7 @@ def render_video(plan: Plan, slides: list[Path], out: Path, sfx_dir: Path,
     total = sum(durs)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for path, d in zip(slides, durs):
-        cmd += ["-loop", "1", "-t", f"{d:.2f}", "-i", str(path)]
+        cmd += ["-framerate", "30", "-loop", "1", "-t", f"{d:.2f}", "-i", str(path)]
 
     cues = []  # (sfx path, start seconds)
     t = 0.0
@@ -451,7 +454,12 @@ def render_video(plan: Plan, slides: list[Path], out: Path, sfx_dir: Path,
         cmd += ["-i", str(path)]
 
     n = len(slides)
-    vf = "".join(f"[{i}:v]scale={W}:{H},setsar=1,fps=30,format=yuv420p[v{i}];" for i in range(n))
+    # Slow 6% push-in on every slide (Ken Burns), so it reads as a video, not a slideshow.
+    vf = "".join(
+        f"[{i}:v]scale={W * 2}:{H * 2},zoompan=z='1+0.06*on/{int(d * 30)}'"
+        f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps=30,"
+        f"setsar=1,format=yuv420p[v{i}];"
+        for i, d in enumerate(durs))
     vf += "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[vout]"
     af = f"anullsrc=r=44100:cl=stereo,atrim=0:{total:.2f}[base];"
     for k, (_, start) in enumerate(cues):
@@ -551,7 +559,9 @@ def cmd_run(args, cfg) -> list[Path]:
     state = load_state(state_path)
     ranked = rank(load_products(Path(args.products)))
     skip = recently_used(state, today, cfg.get("cooldown_days", 7))
-    fresh = [p for p in ranked if p.id not in skip and p.score > 0]
+    # Rows without sales data score 0 and keep their CSV order after scored rows,
+    # so research-picked products (no sold counts yet) still get drafted.
+    fresh = [p for p in ranked if p.id not in skip]
     root = Path(args.out) / today.isoformat()
     made = []
 
