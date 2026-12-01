@@ -22,6 +22,15 @@ product links, then earn commission. Until it qualifies, every post exists to wi
 - The caption opens with search words ("Winter finds on TikTok Shop: which number are you getting?"), and there are 5 hashtags: #tiktokshop #tiktokshopfinds #outfitideas #fashionfinds plus the theme.
 - Posting: vidIQ drafts each post, Rylon replies "post it", and it goes out at 7 PM Central as Public with comments on, the AI-generated label on, and Rylon's music-usage confirmation.
 
+## Video v2 (2026-12-01): the default ad format
+Each product photo becomes a 4 s AI motion clip (vidiq_generate_video, minimax-h3, 768p, startFrameUrl =
+the photo's imageUrl, 20 credits each). The voiceover is one vidiq_voiceover_generate call with scriptLines
+(hook / "Number one: ..." x4 / "Which number are you getting? Comment below!") in Jessica's voice (config
+video_v2.voice_id, about 14 credits). vidiq_compose (about 5 credits) puts it together: the hook on a Ken Burns
+photo, one clip per item timed to its voiceover line, a CTA card, number titles as text overlays,
+captions "none", and the saved music track (video_v2.music_url) ducked under the voice. About 100 credits
+per ad including the photos. Compose output is 1080x1920 upscaled from 768p clips.
+
 ## Milestones
 1. Profile switched to Daily Cart Finds, and posts get views. If they're still at 0 after 48 h,
    check TikTok Studio for a restriction before posting more.

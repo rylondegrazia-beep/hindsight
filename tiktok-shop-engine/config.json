@@ -24,5 +24,14 @@
     "close-up of the fabric, stitching and fit details, natural window light",
     "worn by a model sitting in a cozy cafe, half-body shot, golden hour"
   ],
-  "font": ""
+  "font": "",
+  "video_v2": {
+    "voice_id": "cgSgspJ2msm6clMCkdW9",
+    "voice_name": "Jessica (playful, bright, warm)",
+    "music_url": "https://ai-music-tracks.s3.us-east-1.amazonaws.com/db38f485-edb3-4226-826e-71982914125a/a635cbfc-7b36-48cd-86a5-f73f7b5993d4.mp3",
+    "music_note": "30 s upbeat pop fashion-haul instrumental, made 2026-12-01; reuse it, make a new one weekly at most",
+    "clip_model": "minimax-h3",
+    "clip_resolution": "768p",
+    "clip_seconds": 4
+  }
 }
