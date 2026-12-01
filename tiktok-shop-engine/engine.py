@@ -259,12 +259,15 @@ def make_roundup(products: list[Product], cfg: dict, index: int, data_date: str)
             "subtext": "  |  ".join(bits),
             "prompt": image_prompt(p, scenes[(index + n) % len(scenes)]),
         })
-    plan.slides.append({"kind": "cta", "text": ctas(cfg)[index % len(ctas(cfg))],
-                        "prompt": image_prompt(lead, scenes[-1])})
+    hint = ("Tap the orange cart to shop" if cfg.get("link_mode") == "cart"
+            else "Search the names on TikTok Shop")
+    plan.slides.append({"kind": "cta", "text": "Comment your number below",
+                        "subtext": hint, "prompt": image_prompt(lead, scenes[-1])})
     source = f"Sold counts and prices from TikTok Shop, {data_date}." if has_data else ""
     names = " / ".join(f"{n}. {p.name}" for n, p in enumerate(products, start=1))
     plan.caption = finish_caption(
-        " ".join(x for x in ["Which number are you getting?", source, names + "."] if x),
+        " ".join(x for x in [f"{category[:1].upper()}{category[1:]} on TikTok Shop: "
+                             "which number are you getting? 👇", source, names + "."] if x),
         ["#" + re.sub(r"[^a-z0-9]", "", category.lower())], cfg)
     return plan
 
@@ -410,6 +413,8 @@ def render_plan(plan: Plan, out_dir: Path, images_dir: Path, cfg: dict, index: i
         im = render_slide(slide, background(img, index), cfg, placeholder=img is None)
         path = out_dir / f"{n:02d}.png"
         im.save(path, optimize=True)
+        (out_dir / "photo").mkdir(exist_ok=True)
+        im.convert("RGB").save(out_dir / "photo" / f"{n:02d}.jpg", quality=92)
         paths.append(path)
     return paths
 
@@ -425,11 +430,11 @@ def find_sfx(sfx_dir: Path, keyword: str) -> Path | None:
 
 
 def render_video(plan: Plan, slides: list[Path], out: Path, sfx_dir: Path,
-                 sec_per_slide: float = 2.6) -> Path:
+                 sec_per_slide: float = 1.9) -> Path:
     """Slideshow MP4: pop on each change, ka-ching on the price, ding on the CTA."""
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg not found on PATH")
-    durs = [sec_per_slide + 0.6 if i == 0 else sec_per_slide for i in range(len(slides))]
+    durs = [sec_per_slide + 0.5 if i == 0 else sec_per_slide for i in range(len(slides))]
     total = sum(durs)
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for path, d in zip(slides, durs):
